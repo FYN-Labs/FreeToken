@@ -1,0 +1,91 @@
+name: macOS MLX smoke
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos-mlx.yml"
+      - "pyproject.toml"
+      - "setup.py"
+      - "python/freetoken/**"
+      - "tests/mlx/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-wheel-and-tests:
+    if: github.repository == 'FlashML-org/FreeToken'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install Apple Silicon runtime and test dependencies
+        run: |
+          python -m pip install --upgrade pip build
+          python -m pip install -e '.[mlx,dev]'
+      - name: Prove Torch-free MLX imports
+        run: |
+          python - <<'PY'
+          import platform
+          import sys
+
+          import freetoken.mlx_backend
+          import freetoken.mlx_server
+
+          assert platform.machine() == "arm64"
+          assert "torch" not in sys.modules
+          PY
+      - name: Run the MLX contract suite
+        run: python -m pytest -q tests/mlx
+      - name: Build and inspect the macOS wheel
+        run: |
+          python -m build --wheel
+          python - <<'PY'
+          import glob
+          import zipfile
+
+          wheel_path, = glob.glob("dist/freetoken-*.whl")
+          assert wheel_path.endswith("macosx_11_0_arm64.whl"), wheel_path
+          with zipfile.ZipFile(wheel_path) as wheel:
+              names = wheel.namelist()
+              wheel_metadata = next(name for name in names if name.endswith(".dist-info/WHEEL"))
+              metadata = wheel.read(wheel_metadata).decode()
+              assert "Root-Is-Purelib: false" in metadata
+              assert "Tag: py3-none-macosx_11_0_arm64" in metadata
+              assert not any("_pinned_tensor" in name or "_cpu_moe" in name for name in names)
+              assert any(name.endswith("freetoken/mlx_backend.py") for name in names)
+              assert any(name.endswith("freetoken/mlx_server.py") for name in names)
+          PY
+      - name: Install the wheel and exercise public entry points
+        run: |
+          WHEEL_PATH="$(python - <<'PY'
+          import glob
+          import os
+
+          wheel_path, = glob.glob("dist/freetoken-*.whl")
+          print(os.path.abspath(wheel_path))
+          PY
+          )"
+          python -m venv .wheel-venv
+          .wheel-venv/bin/python -m pip install --upgrade pip
+          .wheel-venv/bin/python -m pip install "${WHEEL_PATH}[mlx]"
+          .wheel-venv/bin/python -m pip check
+          .wheel-venv/bin/ft --help
+          .wheel-venv/bin/ft --version
+          .wheel-venv/bin/ft generate --help
+          .wheel-venv/bin/ft serve --runtime mlx --help
+          .wheel-venv/bin/python -m freetoken --help
+          .wheel-venv/bin/python - <<'PY'
+          import sys
+
+          import freetoken.cli
+          import freetoken.mlx_backend
+          import freetoken.mlx_server
+
+          assert "torch" not in sys.modules
+          PY
