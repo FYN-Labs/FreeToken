@@ -1,5 +1,7 @@
-from .server import launch_server
+import sys
 
-assert __name__ == "__main__"
+from .cli import _run_serve
 
-launch_server(prog="python -m freetoken")
+
+if __name__ == "__main__":
+    raise SystemExit(_run_serve(sys.argv[1:]))

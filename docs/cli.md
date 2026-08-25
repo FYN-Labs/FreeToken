@@ -6,6 +6,7 @@ ft <command> [args]
 
 | Command | Purpose |
 |---|---|
+| `ft generate` | Generate locally with the Apple Silicon MLX runtime |
 | `ft serve` | Start the API server (OpenAI `/v1/*`, Anthropic `/v1/messages`, Responses) |
 | `ft shell` | Chat with a server in the terminal |
 | `ft ctl` | Query and manage a running server over HTTP |
@@ -14,14 +15,40 @@ ft <command> [args]
 | `ft bench bw` | Benchmark CPU vs PCIe bandwidth to calibrate the MoE backend |
 
 `ft --version` prints the installed version (torch-free; nightly wheels carry a
-`+g<sha>` build stamp, tagged releases a bare version). Every command supports
-`--help`.
+`+g<sha>` build stamp, tagged releases a bare version). Commands expose
+`--help` on their supported runtime; MLX rejects CUDA-only commands before
+loading Torch or CUDA.
+
+## ft generate
+
+```bash
+ft generate --model /absolute/path/to/model \
+  --prompt "Reply with OK" --max-tokens 8
+```
+
+`ft generate` is the direct, single-process Apple Silicon MLX path. It accepts
+only a native arm64 Python process and never imports the CUDA runtime. Use
+`ft generate --help` for cache, residency, profile, and local-checkpoint
+options.
 
 ## ft serve
 
 ```bash
 ft serve --model <path-or-hf-id> [options]
 ```
+
+`--runtime auto|cuda|mlx` selects the whole execution runtime before CUDA or
+MLX is imported. `auto` selects MLX on Apple Silicon and CUDA elsewhere. The
+MLX path requires a local model directory and `FREETOKEN_API_KEY`, binds only
+to `127.0.0.1`, and serves the OpenAI compatible completion endpoints through
+the pinned `mlx-lm` adapter.
+
+```bash
+FREETOKEN_API_KEY=<secret> ft serve --runtime mlx \
+  --model /absolute/path/to/model --served-model-name freetoken-mlx
+```
+
+MLX specific options are shown by `ft serve --runtime mlx --help`.
 
 `--model` is the only required flag — dtype, attention backend, MoE backend,
 MoE cache size, KV capacity, CUDA-graph sizes and the tool-call/reasoning
@@ -32,7 +59,7 @@ parsers all resolve automatically from the checkpoint and the GPU.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--model-path`, `--model` | required | Local dir, HF repo id, or an FTW dir (auto-detected) |
-| `--served-model-name` | basename of `--model` | Model id reported by `/v1/models` |
+| `--served-model-name` | CUDA: basename of `--model`; MLX: `freetoken-mlx` | Model id reported by `/v1/models` |
 
 ### Server & runtime
 
@@ -145,6 +172,9 @@ environment so the agent cannot silently fall back to a paid endpoint.
 
 ## ft checkpoint
 
+`ft checkpoint` is a Linux NVIDIA CUDA command. It is rejected before any
+Torch or CUDA import on the Apple Silicon MLX runtime.
+
 ```bash
 ft checkpoint --model <hf_dir> --out <ftw_dir> [--dtype bfloat16] [--moe-backend offload] [--shard-gib 8] [--gpu <uuid-or-index>]
 ```
@@ -156,6 +186,9 @@ keeps them dense for resident serving. See the FTW caveats in
 [models.md](models.md#notes).
 
 ## ft bench bw
+
+`ft bench bw` is a Linux NVIDIA CUDA command. It is rejected before any Torch
+or CUDA import on the Apple Silicon MLX runtime.
 
 ```bash
 ft bench bw                       # once per GPU
@@ -172,4 +205,3 @@ profile that `ft serve --moe-backend auto` and `--moe-hybrid-max-fetch -1` then 
 - What to measure: `--dtype`, `--model`, `--formats`, `--isa`.
 - `--threshold` (default 2.0) sets the call: recommend hybrid when CPU bandwidth beats PCIe
   by that factor.
-

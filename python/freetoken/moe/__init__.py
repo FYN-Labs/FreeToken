@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
-from freetoken.utils import Registry, init_logger
+from freetoken.utils.logger import init_logger
+from freetoken.utils.registry import Registry
 
-from .base import BaseMoeBackend
+if TYPE_CHECKING:
+    from .base import BaseMoeBackend
 
 logger = init_logger(__name__)
 
@@ -63,6 +65,14 @@ def create_hybrid_moe_backend():
 
 def create_moe_backend(backend: str) -> BaseMoeBackend:
     return SUPPORTED_MOE_BACKENDS[backend]()
+
+
+def __getattr__(name: str):
+    if name == "BaseMoeBackend":
+        from .base import BaseMoeBackend
+
+        return BaseMoeBackend
+    raise AttributeError(name)
 
 
 __all__ = [

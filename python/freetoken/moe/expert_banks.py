@@ -18,37 +18,18 @@ from __future__ import annotations
 import glob
 import os
 import threading
-from dataclasses import dataclass, field
 
 import torch
 
 from freetoken.utils import init_logger
 
+from freetoken.expert_banks import ExpertBanks
 from .offload_cache import _BANK_BYTES_PER_EXPERT, _BANK_SCHEMAS
 
 logger = init_logger(__name__)
 
 # the parallel expert-bank reader needs POSIX O_DIRECT + preadv; without them the serial (safetensors/mmap) build is the only option
 _PARALLEL_READER_SUPPORTED = hasattr(os, "O_DIRECT") and hasattr(os, "preadv")
-
-
-@dataclass(frozen=True)
-class ExpertBanks:
-    """Loaded expert banks, normalized for ``OffloadMoeCache`` wiring."""
-
-    quant_format: str  # _BANK_SCHEMAS key
-    # Pinned host banks, keyed by the format's schema: one [num_experts, ...]
-    # tensor per layer (independent allocations -> per-layer host attributes).
-    sources: dict[str, list[torch.Tensor]]
-    # marlin/b12x per-expert global scales ([L*E]); None for formats without them
-    gate_up_alpha: torch.Tensor | None = field(default=None)
-    down_alpha: torch.Tensor | None = field(default=None)
-    # per-layer HostResidency values actually applied by the loader; None -> all pinned (also the degrade signal when a request was not honored)
-    layer_residency: list[str] | None = field(default=None)
-    # True iff the ``layer_sink`` passed to the loader was actually engaged (each layer
-    # streamed straight to its sink instead of staying materialized here) -- set by
-    # convert.py's per-format streaming gate; ``sources`` may hold released tensors.
-    streamed: bool = False
 
 
 _PARALLEL_CHUNK = 8 << 20  # default O_DIRECT chunk for the parallel reader

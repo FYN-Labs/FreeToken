@@ -38,3 +38,34 @@ for them; other checkpoints of the same architectures work too.
 - DeepSeek-V4 checkpoints must keep the `inference/config.json` subdir — the
   authoritative model args are read from there.
 - Multimodal checkpoints are served text-only.
+
+## Apple Silicon MLX
+
+`ft generate` and `ft serve --runtime mlx` use a separate,
+Torch-free runtime. The current model contracts are:
+
+- `qwen2_moe`: per-expert BF16 or affine MLX checkpoints.
+- `qwen3_5_moe`: indexed, stacked JANG expert tensors under
+  `language_model.model.layers.N.mlp.switch_mlp`, including module-specific
+  affine 4-bit and 5-bit recipes.
+
+The reference JANG contract is
+[`dealignai/Ornith-1.5-35B-A3B-UNCENSORED-JANG_4M`](https://huggingface.co/dealignai/Ornith-1.5-35B-A3B-UNCENSORED-JANG_4M)
+at revision `ab78fe0bb011af41314e1282ee05b5157d7a4f2e`. FreeToken never downloads
+that checkpoint during tests. Once the pinned snapshot exists locally, run the
+real metadata and row gate explicitly:
+
+```bash
+FREETOKEN_ORNITH_JANG_ROOT=/absolute/path/to/pinned/snapshot \
+  python -m pytest -q tests/mlx/test_jang_real_checkpoint.py \
+  -m "slow and needs_weights"
+```
+
+The Qwen3.5 path reuses the official `mlx-lm` model graph, router, shared
+expert, KV cache, sampling, and OpenAI server. FreeToken replaces only the
+stacked routed expert bank with row-addressed `safetensors` reads and its
+bounded expert cache. Vision and MTP are outside the first text-only slice.
+
+The `stable` profile remains the default. The larger-cache `performance`
+profile is experimental and is not a speed guarantee; measure it against
+`stable` on the exact checkpoint and machine before using it.
